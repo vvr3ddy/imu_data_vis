@@ -121,6 +121,32 @@ def dominant_wavelet_band(wavelet_powers: dict[str, float]) -> str:
     return max(wavelet_powers, key=wavelet_powers.get)
 
 
+def wavelet_band_freq_ranges(
+    sample_rate_hz: float, max_level: int
+) -> dict[str, tuple[float, float]]:
+    """Map wavelet sub-band labels to (f_low, f_high) Hz."""
+    ranges = {}
+    # Approximation band: 0 to SR / 2^(max_level)
+    ranges["approx"] = (0.0, sample_rate_hz / (2 ** max_level))
+    # Detail bands: detail_N covers [SR/2^(N+1), SR/2^N]
+    for level in range(max_level, 0, -1):
+        f_low = sample_rate_hz / (2 ** (level + 1))
+        f_high = sample_rate_hz / (2 ** level)
+        ranges[f"detail_{level}"] = (f_low, f_high)
+    return ranges
+
+
+def wavelet_band_labels(
+    sample_rate_hz: float, max_level: int
+) -> dict[str, str]:
+    """Human-readable frequency labels for each wavelet sub-band."""
+    ranges = wavelet_band_freq_ranges(sample_rate_hz, max_level)
+    return {
+        label: f"{label} ({flo:.1f}–{fhi:.1f} Hz)"
+        for label, (flo, fhi) in ranges.items()
+    }
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # EMD decomposition
 # ─────────────────────────────────────────────────────────────────────────────
@@ -192,6 +218,7 @@ def identify_principal_band(
     signal: np.ndarray,
     sample_rate_hz: float,
     method: str = "wavelet",
+    max_freq_hz: float = 20.0,
 ) -> PrincipalBand:
     """
     Identify the principal frequency band using the specified decomposition method.
@@ -204,6 +231,10 @@ def identify_principal_band(
         Sampling frequency
     method : str
         'wavelet' or 'emd'
+    max_freq_hz : float
+        Maximum physiologically relevant frequency. Bands entirely above
+        this threshold are excluded from principal band selection.
+        Default 20 Hz (human IMU motion range).
 
     Returns
     -------
@@ -212,20 +243,22 @@ def identify_principal_band(
     """
     if method == "wavelet":
         wp = wavelet_band_powers(signal, sample_rate_hz)
-        label = dominant_wavelet_band(wp)
-        power = wp[label]
+        comps = wavelet_decompose(signal, sample_rate_hz)
+        freq_ranges = wavelet_band_freq_ranges(sample_rate_hz, comps.level)
 
-        # Map wavelet labels to approximate frequency ranges
-        # These are relative to sample rate and level
-        if label == "approx":
-            f_center = sample_rate_hz / 4  # very low freq
-            f_low, f_high = 0, sample_rate_hz / 2
-        else:
-            # detail_N: N=1 is highest freq band, N=max is lowest
-            level = int(label.split("_")[1])
-            # DWT splits spectrum: level L detail covers ~[SR/2^(L+1), SR/2^L]
-            f_low = sample_rate_hz / (2 ** (level + 1))
-            f_high = sample_rate_hz / (2 ** level)
+        # Filter to physiologically relevant bands
+        relevant_wp = {
+            label: pwr for label, pwr in wp.items()
+            if label in freq_ranges and freq_ranges[label][1] <= max_freq_hz
+        }
+
+        if not relevant_wp:
+            # Fallback: pick lowest-frequency band available
+            relevant_wp = wp
+
+        label = max(relevant_wp, key=relevant_wp.get)
+        power = wp[label]
+        f_low, f_high = freq_ranges.get(label, (0.0, 0.0))
 
         return PrincipalBand(
             band_label=f"{f_low:.2f}–{f_high:.2f} Hz",
@@ -239,11 +272,19 @@ def identify_principal_band(
     elif method == "emd":
         er = emd_decompose(signal, sample_rate_hz)
         ep = emd_band_powers(er)
-        label = dominant_imf_band(ep)
+
+        # Filter IMFs to physiologically relevant range
+        relevant_ep = {
+            label: pwr for label, pwr in ep.items()
+            if er.imfs[int(label.split("_")[1])].mean_freq <= max_freq_hz
+        }
+        if not relevant_ep:
+            relevant_ep = ep
+
+        label = max(relevant_ep, key=relevant_ep.get)
         idx = int(label.split("_")[1])
         imf = er.imfs[idx]
 
-        # IMF frequency bands are adaptive; use mean freq ± std as estimate
         f_center = imf.mean_freq
         f_span = max(imf.std_freq, 0.5)
         f_low = max(0, f_center - f_span)

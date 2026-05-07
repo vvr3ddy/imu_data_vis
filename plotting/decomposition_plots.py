@@ -25,14 +25,14 @@ def _pad_to_length(arr: np.ndarray, target_len: int) -> np.ndarray:
 def plot_wavelet_bands(
     timestamps_s: np.ndarray,
     wavelet_comps: WaveletComponents,
+    selected_band: str | None = None,
 ) -> go.Figure:
     """
     Plot each wavelet sub-band (reconstructed) as a separate trace.
-    Components are padded to match the timestamps length.
+    If selected_band is given, highlight that band and dim others.
     """
     fig = go.Figure()
 
-    # Colour palette for distinct bands
     colors = [
         "#636EFA",  # blue
         "#EF553B",  # red
@@ -50,13 +50,19 @@ def plot_wavelet_bands(
         freq = wavelet_comps.wavelengths_hz[i] if i < len(wavelet_comps.wavelengths_hz) else None
         label_text = f"{label} (~{freq:.2f} Hz)" if freq else label
         y = _pad_to_length(recon, target_len)
+
+        is_selected = selected_band is not None and label == selected_band
+        opacity = 1.0 if selected_band is None else (1.0 if is_selected else 0.15)
+        width = 2.0 if is_selected else 1.0
+
         fig.add_trace(
             go.Scatter(
                 x=timestamps_s,
                 y=y,
                 mode="lines",
                 name=label_text,
-                line=dict(color=color, width=1.2),
+                line=dict(color=color, width=width),
+                opacity=opacity,
             )
         )
 
@@ -68,9 +74,9 @@ def plot_wavelet_bands(
         xaxis_title="Time (s)",
         yaxis_title="Amplitude",
         template="plotly_white",
-        height=400,
-        margin=dict(l=60, r=20, t=60, b=40),
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        height=450,
+        margin=dict(l=60, r=20, t=80, b=40),
+        legend=dict(orientation="h", yanchor="bottom", y=-0.15, xanchor="center", x=0.5),
     )
     return fig
 

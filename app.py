@@ -206,8 +206,8 @@ with right_col:
 # ── Feature Exploration Panel ───────────────────────────────────────────
 st.divider()
 
-if not ss.accel_cols:
-    st.info("Select accelerometer columns to enable feature exploration.")
+if len(ss.accel_cols) < 3:
+    st.info("Select all 3 accelerometer columns (x, y, z) to enable feature exploration.")
     st.stop()
 
 data = window_to_numpy(wdf, ss.accel_cols)
@@ -229,7 +229,87 @@ with st.expander("Signal Magnitude Features (ENMO)", expanded=True):
         st.metric("VM Std", f"{mag.vm_std:.4f}")
         st.plotly_chart(plot_enmo_histogram(mag.enmo), width="stretch")
 
-# (b) Variability
+# (b) Actigraphy & Circadian Metrics
+with st.expander("Actigraphy & Circadian Metrics (z-angle, M10/L5, IV/IS)", expanded=False):
+    from features.actigraphy import compute_z_angle, compute_m10_l5, compute_iv, compute_is
+    from plotting.actigraphy_plots import plot_z_angle_timeseries, plot_z_angle_histogram, plot_hourly_activity
+
+    # ── z-angle ──────────────────────────────────────────────────────
+    z_result = compute_z_angle(ax, ay, az)
+    c1, c2 = st.columns(2)
+    with c1:
+        st.metric("z-angle mean", f"{z_result.z_angle_mean:.1f}°")
+        st.metric("z-angle std", f"{z_result.z_angle_std:.1f}°")
+        st.plotly_chart(plot_z_angle_timeseries(ts_s, z_result.z_angle), width="stretch")
+    with c2:
+        st.metric("Upright %", f"{z_result.upright_pct:.1f}%")
+        st.plotly_chart(plot_z_angle_histogram(z_result.z_angle), width="stretch")
+
+    st.divider()
+
+    # ── M10 / L5 / RA (window-level) ────────────────────────────────
+    m10l5 = compute_m10_l5(mag.enmo, sr)
+    c1, c2, c3, c4 = st.columns(4)
+    with c1:
+        st.metric("M10", f"{m10l5.M10:.4f}")
+    with c2:
+        st.metric("L5", f"{m10l5.L5:.4f}")
+    with c3:
+        st.metric("RA", f"{m10l5.RA:.4f}")
+    with c4:
+        st.caption("M10/L5 computed within current window")
+    st.plotly_chart(plot_hourly_activity(m10l5), width="stretch")
+
+    # ── IV (window-level) ────────────────────────────────────────────
+    iv_window = compute_iv(m10l5.hourly_activity)
+    st.metric("IV (window)", f"{iv_window:.4f}")
+    st.caption("Intradaily Variability: higher = more fragmented rest-activity. Typical range 0.5–2.0")
+
+    st.divider()
+
+    # ── Day-level metrics ────────────────────────────────────────────
+    if ss.day_df is not None and len(ss.day_df) > 0:
+        day_accel = window_to_numpy(ss.day_df, ss.accel_cols)
+        if len(ss.accel_cols) >= 3:
+            dax = day_accel[ss.accel_cols[0]]
+            day = day_accel[ss.accel_cols[1]]
+            daz = day_accel[ss.accel_cols[2]]
+            from features.time_domain import compute_enmo
+            day_enmo = compute_enmo(dax, day, daz)
+            day_m10l5 = compute_m10_l5(day_enmo, sr)
+            day_iv = compute_iv(day_m10l5.hourly_activity)
+
+            st.markdown("#### Day-Level Circadian Metrics")
+            c1, c2, c3, c4 = st.columns(4)
+            with c1:
+                st.metric("M10 (day)", f"{day_m10l5.M10:.4f}")
+            with c2:
+                st.metric("L5 (day)", f"{day_m10l5.L5:.4f}")
+            with c3:
+                st.metric("RA (day)", f"{day_m10l5.RA:.4f}")
+            with c4:
+                st.metric("IV (day)", f"{day_iv:.4f}")
+
+            # ── IS (multi-day) ───────────────────────────────────────
+            if ss.dates and len(ss.dates) >= 2:
+                from data_loader import collect_day
+                all_hourly = []
+                for d in ss.dates:
+                    ddf = collect_day(ss.lf, ss.ts_col, d)
+                    d_cols = [c for c in ss.accel_cols if c in ddf.columns]
+                    if len(d_cols) >= 3:
+                        d_np = window_to_numpy(ddf, d_cols)
+                        d_enmo = compute_enmo(
+                            d_np[d_cols[0]], d_np[d_cols[1]], d_np[d_cols[2]]
+                        )
+                        dm = compute_m10_l5(d_enmo, sr)
+                        all_hourly.append(dm.hourly_activity)
+                if len(all_hourly) >= 2:
+                    is_val = compute_is(all_hourly)
+                    st.metric("IS (multi-day)", f"{is_val:.4f}")
+                    st.caption("Interdaily Stability: higher = more stable 24h rhythm across days")
+
+# (c) Variability
 with st.expander("Variability Features (Rolling Std, MAD)"):
     rolling_sec = st.slider("Rolling window (sec)", 5, 30, 10, step=1, key="rolling_sec")
     var_feats = compute_variability_features(mag.enmo, sr, rolling_sec)
@@ -241,7 +321,7 @@ with st.expander("Variability Features (Rolling Std, MAD)"):
         if var_feats.mad_series is not None:
             st.plotly_chart(plot_mad_distribution(var_feats.mad_series), width="stretch")
 
-# (c) Frequency Domain
+# (d) Frequency Domain
 with st.expander("Frequency Domain (PSD, Band Power)"):
     freq_feats = compute_frequency_features(mag.enmo, sr)
     c1, c2 = st.columns(2)
@@ -253,7 +333,7 @@ with st.expander("Frequency Domain (PSD, Band Power)"):
             st.metric(band, f"{pwr:.4e} g²")
         st.plotly_chart(plot_band_power(freq_feats.band_power), width="stretch")
 
-# (d) Signal Decomposition
+# (e) Signal Decomposition
 with st.expander("Signal Decomposition (Principal Band)", expanded=False):
     dec_method = st.selectbox(
         "Decomposition method",
@@ -266,6 +346,8 @@ with st.expander("Signal Decomposition (Principal Band)", expanded=False):
     sig = mag.enmo
 
     # Compute decomposition summary and principal band
+    from features.signal_decomposition import decompose_summary, identify_principal_band, wavelet_decompose, emd_decompose
+
     decomp = decompose_summary(sig, sr, method=dec_method)
     principal = identify_principal_band(sig, sr, method=dec_method)
 
@@ -278,23 +360,78 @@ with st.expander("Signal Decomposition (Principal Band)", expanded=False):
     with pc3:
         st.metric("Component", f"{principal.dominant_component.upper()} {principal.component_index + 1 if principal.component_index >= 0 else 'N/A'}")
 
+    # Band/IMF selector
     if dec_method == "wavelet":
+        from features.signal_decomposition import wavelet_band_labels, wavelet_decompose
         comps = wavelet_decompose(sig, sr)
+        band_labels = wavelet_band_labels(sr, comps.level)
+        band_options = list(decomp["bands"].keys())
+
+        # Reverse so low-freq bands appear first
+        display_options = list(reversed(band_options))
+        display_labels = [band_labels.get(b, b) for b in display_options]
+
+        default_idx = display_options.index(principal.dominant_component) if principal.dominant_component in display_options else 0
+        selected_band = st.selectbox(
+            "Select frequency band",
+            display_options,
+            format_func=lambda b: band_labels.get(b, b),
+            index=default_idx,
+        )
+        band_powers = decomp["bands"]
+
         c1, c2 = st.columns(2)
         with c1:
-            st.plotly_chart(plot_wavelet_bands(ts_s, comps), width="stretch")
+            st.plotly_chart(plot_wavelet_bands(ts_s, comps, selected_band), width="stretch")
         with c2:
-            st.plotly_chart(plot_wavelet_power_spectrum(decomp["bands"]), width="stretch")
+            st.plotly_chart(plot_wavelet_power_spectrum(band_powers), width="stretch")
+        
+        # Show band-specific metrics
+        st.markdown(f"#### Metrics for '{selected_band}' band")
+        sel_power = band_powers[selected_band]
+        is_dominant = selected_band == principal.dominant_component
+        st.metric(
+            "Band Power",
+            f"{sel_power:.4e}",
+            delta="Dominant" if is_dominant else None,
+            delta_color="normal" if is_dominant else "off",
+        )
+        band_recon = comps.reconstructed[selected_band]
+        st.metric("RMS", f"{float(np.sqrt(np.mean(band_recon**2))):.4f}")
+        
     else:
+        imf_options = [f"IMF {i+1}" for i in range(len(decomp["imf_mean_freqs"]))]
+        selected_imf_idx = st.selectbox(
+            "Select IMF to analyse",
+            range(len(imf_options)),
+            format_func=lambda i: f"{imf_options[i]} (mean freq: {decomp['imf_mean_freqs'][i]:.2f} Hz)",
+            index=principal.component_index if principal.component_index >= 0 else 0,
+        )
         emd_res = emd_decompose(sig, sr)
+        imf_powers = {f"imf_{i}": imf.total_power for i, imf in enumerate(emd_res.imfs)}
+        
         c1, c2 = st.columns(2)
         with c1:
             st.plotly_chart(plot_imfs(ts_s, emd_res), width="stretch")
         with c2:
             st.plotly_chart(plot_imf_power_spectrum(emd_res), width="stretch")
         st.plotly_chart(plot_imf_instantaneous_frequency(ts_s, emd_res), width="stretch")
+        
+        # Show IMF-specific metrics
+        st.markdown(f"#### Metrics for {imf_options[selected_imf_idx]}")
+        imf = emd_res.imfs[selected_imf_idx]
+        sel_power = imf.total_power
+        is_dominant = selected_imf_idx == principal.component_index
+        st.metric(
+            "IMF Power",
+            f"{sel_power:.4e}",
+            delta="Dominant" if is_dominant else None,
+            delta_color="normal" if is_dominant else "off",
+        )
+        st.metric("Mean Frequency", f"{imf.mean_freq:.2f} Hz")
+        st.metric("Frequency STD", f"{imf.std_freq:.2f} Hz")
 
-# (e) Proxy Score
+# (f) Proxy Score
 with st.expander("Proxy Importance Score"):
     c1, c2, c3 = st.columns(3)
     with c1:
@@ -328,7 +465,7 @@ with st.expander("Proxy Importance Score"):
         st.plotly_chart(plot_proxy_histogram(proxy.proxy_score), width="stretch")
     st.caption(f"90th percentile threshold: {proxy.threshold_90p:.4f} | High-intensity samples: {proxy.high_intensity_mask.sum():,}")
 
-# (e) Sub-Window Ranking
+# (g) Sub-Window Ranking
 with st.expander("Sub-Window Mini Analysis"):
     sub_sec = st.slider("Sub-window size (sec)", 10, 30, 15, step=5, key="sub_sec")
     top_k = st.slider("Top-K", 3, 10, 5, step=1, key="top_k")
