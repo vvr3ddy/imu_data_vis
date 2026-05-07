@@ -194,12 +194,12 @@ accel_fig, gyro_fig = plot_imu_signals(wdf, ss.ts_col, ss.accel_cols, ss.gyro_co
 left_col, right_col = st.columns(2)
 with left_col:
     if accel_fig:
-        st.plotly_chart(accel_fig, use_container_width=True)
+        st.plotly_chart(accel_fig, width="stretch")
     else:
         st.info("Select accelerometer columns in sidebar.")
 with right_col:
     if gyro_fig:
-        st.plotly_chart(gyro_fig, use_container_width=True)
+        st.plotly_chart(gyro_fig, width="stretch")
     else:
         st.info("Select gyroscope columns in sidebar.")
 
@@ -223,11 +223,11 @@ with st.expander("Signal Magnitude Features (ENMO)", expanded=True):
         st.metric("ENMO Mean", f"{mag.enmo_mean:.4f}")
         st.metric("ENMO Std", f"{mag.enmo_std:.4f}")
         fig_enmo_ts = plot_enmo_timeseries(ts_s, mag.enmo)
-        st.plotly_chart(fig_enmo_ts, use_container_width=True)
+        st.plotly_chart(fig_enmo_ts, width="stretch")
     with c2:
         st.metric("VM Mean", f"{mag.vm_mean:.4f}")
         st.metric("VM Std", f"{mag.vm_std:.4f}")
-        st.plotly_chart(plot_enmo_histogram(mag.enmo), use_container_width=True)
+        st.plotly_chart(plot_enmo_histogram(mag.enmo), width="stretch")
 
 # (b) Variability
 with st.expander("Variability Features (Rolling Std, MAD)"):
@@ -236,10 +236,10 @@ with st.expander("Variability Features (Rolling Std, MAD)"):
     c1, c2 = st.columns(2)
     with c1:
         st.metric("MAD", f"{var_feats.mad:.4f}")
-        st.plotly_chart(plot_rolling_variance(ts_s, var_feats.rolling_std), use_container_width=True)
+        st.plotly_chart(plot_rolling_variance(ts_s, var_feats.rolling_std), width="stretch")
     with c2:
         if var_feats.mad_series is not None:
-            st.plotly_chart(plot_mad_distribution(var_feats.mad_series), use_container_width=True)
+            st.plotly_chart(plot_mad_distribution(var_feats.mad_series), width="stretch")
 
 # (c) Frequency Domain
 with st.expander("Frequency Domain (PSD, Band Power)"):
@@ -247,11 +247,11 @@ with st.expander("Frequency Domain (PSD, Band Power)"):
     c1, c2 = st.columns(2)
     with c1:
         st.metric("Dominant Freq", f"{freq_feats.dominant_freq:.2f} Hz")
-        st.plotly_chart(plot_psd(freq_feats.freqs, freq_feats.psd), use_container_width=True)
+        st.plotly_chart(plot_psd(freq_feats.freqs, freq_feats.psd), width="stretch")
     with c2:
         for band, pwr in freq_feats.band_power.items():
             st.metric(band, f"{pwr:.4e} g²")
-        st.plotly_chart(plot_band_power(freq_feats.band_power), use_container_width=True)
+        st.plotly_chart(plot_band_power(freq_feats.band_power), width="stretch")
 
 # (d) Signal Decomposition
 with st.expander("Signal Decomposition (Principal Band)", expanded=False):
@@ -282,17 +282,17 @@ with st.expander("Signal Decomposition (Principal Band)", expanded=False):
         comps = wavelet_decompose(sig, sr)
         c1, c2 = st.columns(2)
         with c1:
-            st.plotly_chart(plot_wavelet_bands(ts_s, comps), use_container_width=True)
+            st.plotly_chart(plot_wavelet_bands(ts_s, comps), width="stretch")
         with c2:
-            st.plotly_chart(plot_wavelet_power_spectrum(decomp["bands"]), use_container_width=True)
+            st.plotly_chart(plot_wavelet_power_spectrum(decomp["bands"]), width="stretch")
     else:
         emd_res = emd_decompose(sig, sr)
         c1, c2 = st.columns(2)
         with c1:
-            st.plotly_chart(plot_imfs(ts_s, emd_res), use_container_width=True)
+            st.plotly_chart(plot_imfs(ts_s, emd_res), width="stretch")
         with c2:
-            st.plotly_chart(plot_imf_power_spectrum(emd_res), use_container_width=True)
-        st.plotly_chart(plot_imf_instantaneous_frequency(ts_s, emd_res), use_container_width=True)
+            st.plotly_chart(plot_imf_power_spectrum(emd_res), width="stretch")
+        st.plotly_chart(plot_imf_instantaneous_frequency(ts_s, emd_res), width="stretch")
 
 # (e) Proxy Score
 with st.expander("Proxy Importance Score"):
@@ -323,9 +323,9 @@ with st.expander("Proxy Importance Score"):
 
     c1, c2 = st.columns(2)
     with c1:
-        st.plotly_chart(plot_proxy_timeseries(ts_s, proxy), use_container_width=True)
+        st.plotly_chart(plot_proxy_timeseries(ts_s, proxy), width="stretch")
     with c2:
-        st.plotly_chart(plot_proxy_histogram(proxy.proxy_score), use_container_width=True)
+        st.plotly_chart(plot_proxy_histogram(proxy.proxy_score), width="stretch")
     st.caption(f"90th percentile threshold: {proxy.threshold_90p:.4f} | High-intensity samples: {proxy.high_intensity_mask.sum():,}")
 
 # (e) Sub-Window Ranking
@@ -336,4 +336,4 @@ with st.expander("Sub-Window Mini Analysis"):
     if subs:
         for i, s in enumerate(subs):
             st.write(f"#{i+1}: {s.start_idx/sr:.1f}–{s.end_idx/sr:.1f}s — score: {s.mean_score:.4f}")
-        st.plotly_chart(plot_sub_window_ranking(subs, sr), use_container_width=True)
+        st.plotly_chart(plot_sub_window_ranking(subs, sr), width="stretch")

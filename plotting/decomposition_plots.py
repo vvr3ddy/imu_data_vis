@@ -13,13 +13,22 @@ from features.signal_decomposition import (
 # ─────────────────────────────────────────────────────────────────────────────
 # Wavelet plots
 # ─────────────────────────────────────────────────────────────────────────────
+def _pad_to_length(arr: np.ndarray, target_len: int) -> np.ndarray:
+    """Pad array with NaN at end to reach target length, or truncate."""
+    if len(arr) < target_len:
+        return np.pad(arr, (0, target_len - len(arr)), constant_values=np.nan)
+    elif len(arr) > target_len:
+        return arr[:target_len]
+    return arr
+
+
 def plot_wavelet_bands(
     timestamps_s: np.ndarray,
     wavelet_comps: WaveletComponents,
 ) -> go.Figure:
     """
     Plot each wavelet sub-band (reconstructed) as a separate trace.
-    Useful to see which frequency band carries the dominant activity.
+    Components are padded to match the timestamps length.
     """
     fig = go.Figure()
 
@@ -34,27 +43,17 @@ def plot_wavelet_bands(
         "#FF6692",  # pink
     ]
 
-    # Plot original signal first (faint)
-    original = sum(wavelet_comps.reconstructed.values())
-    fig.add_trace(
-        go.Scatter(
-            x=timestamps_s,
-            y=original,
-            mode="lines",
-            name="Reconstructed",
-            line=dict(color="black", width=1, dash="dot"),
-            opacity=0.3,
-        )
-    )
+    target_len = len(timestamps_s)
 
     for i, (label, recon) in enumerate(wavelet_comps.reconstructed.items()):
         color = colors[i % len(colors)]
         freq = wavelet_comps.wavelengths_hz[i] if i < len(wavelet_comps.wavelengths_hz) else None
         label_text = f"{label} (~{freq:.2f} Hz)" if freq else label
+        y = _pad_to_length(recon, target_len)
         fig.add_trace(
             go.Scatter(
                 x=timestamps_s,
-                y=recon,
+                y=y,
                 mode="lines",
                 name=label_text,
                 line=dict(color=color, width=1.2),
