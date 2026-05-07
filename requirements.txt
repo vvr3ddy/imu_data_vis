@@ -3,3 +3,5 @@ polars>=1.0.0
 scipy>=1.14.0
 numpy>=1.26.0
 plotly>=5.22.0
+PyWavelets>=1.7.0
+EMD-signal>=1.0.0

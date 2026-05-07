@@ -36,6 +36,13 @@ def reset_on_new_file() -> None:
     init_defaults()
 
 
+def reset_on_ts_change() -> None:
+    """Clear time-dependent derived state when timestamp column changes."""
+    for key in ["day_df", "sample_rate_hz", "windows", "day_loaded", "selected_date", "dates", "day_meta"]:
+        st.session_state.pop(key, None)
+    init_defaults()
+
+
 def reset_on_day_change() -> None:
     for key in ["window_idx", "windows", "sample_rate_hz", "day_loaded"]:
         st.session_state.pop(key, None)

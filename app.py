@@ -21,6 +21,7 @@ from preprocessing import remove_nulls, estimate_sample_rate_hz
 from features.time_domain import compute_magnitude_features, compute_variability_features
 from features.frequency_domain import compute_frequency_features
 from features.proxies import compute_proxy_score, rank_sub_windows
+from features.signal_decomposition import decompose_summary, identify_principal_band, wavelet_decompose, emd_decompose
 from plotting.time_series import plot_imu_signals, plot_enmo_timeseries
 from plotting.feature_plots import (
     plot_enmo_histogram,
@@ -32,11 +33,19 @@ from plotting.feature_plots import (
     plot_proxy_histogram,
     plot_sub_window_ranking,
 )
+from plotting.decomposition_plots import (
+    plot_wavelet_bands,
+    plot_wavelet_power_spectrum,
+    plot_imfs,
+    plot_imf_instantaneous_frequency,
+    plot_imf_power_spectrum,
+)
 from state.session_state import (
     init_defaults,
     reset_on_new_file,
     reset_on_day_change,
     reset_on_window_size_change,
+    reset_on_ts_change,
 )
 
 st.set_page_config(page_title="IMU Explorer", layout="wide")
@@ -63,11 +72,25 @@ with st.sidebar:
         st.divider()
 
         # Timestamp column
-        ts_col = st.selectbox("Timestamp column", ss.columns, index=0)
+        # Determine current index safely
+        default_ts_idx = 0
+        if ss.ts_col in ss.columns:
+            default_ts_idx = ss.columns.index(ss.ts_col)
+        ts_col = st.selectbox("Timestamp column", ss.columns, index=default_ts_idx)
         if ts_col != ss.ts_col:
-            ss.ts_col = ts_col
-            ss.lf = parse_timestamp_column(ss.lf, ts_col)
-            reset_on_new_file()
+            try:
+                # Attempt to parse the selected column as timestamp
+                new_lf = parse_timestamp_column(ss.lf, ts_col)
+                # Validate: ensure column is Datetime after parsing
+                schema = new_lf.collect_schema()
+                if schema[ts_col] != pl.Datetime:
+                    raise ValueError(f"Column '{ts_col}' is not a valid datetime (got {schema[ts_col]}). Select a proper timestamp column.")
+                # Success: update state and clear derived caches
+                ss.ts_col = ts_col
+                ss.lf = new_lf
+                reset_on_ts_change()
+            except Exception as e:
+                st.error(f"Cannot use '{ts_col}' as timestamp: {e}")
 
         # Sensor columns
         remaining = [c for c in ss.columns if c != ss.ts_col]
@@ -230,7 +253,48 @@ with st.expander("Frequency Domain (PSD, Band Power)"):
             st.metric(band, f"{pwr:.4e} g²")
         st.plotly_chart(plot_band_power(freq_feats.band_power), use_container_width=True)
 
-# (d) Proxy Score
+# (d) Signal Decomposition
+with st.expander("Signal Decomposition (Principal Band)", expanded=False):
+    dec_method = st.selectbox(
+        "Decomposition method",
+        ["wavelet", "emd"],
+        format_func=lambda x: "Wavelet DWT" if x == "wavelet" else "EMD (Hilbert-Huang)",
+        key="dec_method",
+    )
+
+    # Decompose ENMO signal
+    sig = mag.enmo
+
+    # Compute decomposition summary and principal band
+    decomp = decompose_summary(sig, sr, method=dec_method)
+    principal = identify_principal_band(sig, sr, method=dec_method)
+
+    st.markdown("#### Principal Frequency Band")
+    pc1, pc2, pc3 = st.columns(3)
+    with pc1:
+        st.metric("Band", principal.band_label)
+    with pc2:
+        st.metric("Power", f"{principal.power:.4e}")
+    with pc3:
+        st.metric("Component", f"{principal.dominant_component.upper()} {principal.component_index + 1 if principal.component_index >= 0 else 'N/A'}")
+
+    if dec_method == "wavelet":
+        comps = wavelet_decompose(sig, sr)
+        c1, c2 = st.columns(2)
+        with c1:
+            st.plotly_chart(plot_wavelet_bands(ts_s, comps), use_container_width=True)
+        with c2:
+            st.plotly_chart(plot_wavelet_power_spectrum(decomp["bands"]), use_container_width=True)
+    else:
+        emd_res = emd_decompose(sig, sr)
+        c1, c2 = st.columns(2)
+        with c1:
+            st.plotly_chart(plot_imfs(ts_s, emd_res), use_container_width=True)
+        with c2:
+            st.plotly_chart(plot_imf_power_spectrum(emd_res), use_container_width=True)
+        st.plotly_chart(plot_imf_instantaneous_frequency(ts_s, emd_res), use_container_width=True)
+
+# (e) Proxy Score
 with st.expander("Proxy Importance Score"):
     c1, c2, c3 = st.columns(3)
     with c1:
